@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solar Board Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root{--bg:#EDF2F4;--ink:#16262E;--mute:#5D717B;--card:#fff;--line:#CFD9DE;--blue:#1F4E79;--sun:#E8A200;--ok:#2F855A;--warn:#B76E00;--bad:#B83A2B}
+*{box-sizing:border-box}
+body{margin:0;font-family:Figtree,system-ui,sans-serif;background:var(--bg);color:var(--ink);display:grid;grid-template-columns:270px 1fr;min-height:100vh}
+aside{background:var(--card);border-right:1px solid var(--line);padding:20px 14px}
+aside h1{font-size:1.1rem;margin:0 6px 14px}
+main{padding:24px;display:grid;gap:16px;align-content:start;min-width:0}
+button,input,select{font:inherit;color:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.board{display:flex;align-items:center;gap:10px;width:100%;padding:10px 8px;border:0;border-radius:6px;background:none;text-align:left;cursor:pointer}
+.board:hover{background:var(--bg)}.board.on{background:#DCE8F1;font-weight:600}
+.board .nm{flex:1;overflow:hidden;text-overflow:ellipsis}.board .pw{color:var(--mute);font-variant-numeric:tabular-nums}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--mute)}.dot.online{background:var(--ok)}.dot.offline{background:var(--bad)}
+#addForm{display:flex;gap:6px;margin:16px 6px 0}
+#addForm input{flex:1;min-width:0;padding:8px;border:1px solid var(--line);border-radius:6px}
+.btn{padding:8px 12px;border:1px solid var(--blue);background:var(--blue);color:#fff;border-radius:6px;cursor:pointer}
+.btn.ghost{background:none;color:var(--blue)}
+.note{color:var(--mute);margin:8px 6px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
+.head h2{margin:0;font-size:1.5rem}.meta{color:var(--mute)}
+.pill{padding:2px 10px;border-radius:99px;font-size:.85rem;font-weight:600;background:var(--bg)}
+.pill.online{background:#DDF1E5;color:var(--ok)}.pill.offline{background:#F7DDD8;color:var(--bad)}
+.hero{display:grid;gap:10px}
+.big{font-size:clamp(2.6rem,7vw,4.5rem);font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.big small{font-size:1.2rem;font-weight:400;color:var(--mute);margin-left:6px}
+.bar{height:10px;background:var(--bg);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;background:var(--sun);width:0;transition:width .4s}
+.diag{padding:10px 12px;border-radius:6px;background:var(--bg);border-left:4px solid var(--mute)}
+.diag.healthy{border-color:var(--ok);background:#E6F4EC}.diag.watch,.diag.warning{border-color:var(--warn);background:#FBF0DC}
+.diag.fault,.diag.offline{border-color:var(--bad);background:#F9E4E0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.m span{display:block;color:var(--mute);font-size:.9rem}.m b{font-size:1.6rem;font-variant-numeric:tabular-nums}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}.tools h3{margin:0;flex:1}
+select{padding:6px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.chart{position:relative;height:300px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.card h3{margin:0 0 10px}
+.cam{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:6px;background:var(--bg)}
+.chip{display:inline-block;margin:8px 0;padding:2px 10px;border-radius:99px;background:var(--bg);font-weight:600}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.thumbs img{width:56px;height:56px;object-fit:cover;border-radius:4px}
+.up{display:flex;flex-wrap:wrap;gap:6px}
+.alert{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}.alert:first-of-type{border-top:0}
+.alert div{flex:1}.alert small{color:var(--mute);display:block}
+.err{color:var(--bad)}
+@media(max-width:760px){body{grid-template-columns:1fr}aside{border-right:0;border-bottom:1px solid var(--line)}main{padding:14px}}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Solar boards</h1>
+  <div id="boards"></div>
+  <form id="addForm"><input id="newName" placeholder="New board name" aria-label="New board name" required><button class="btn">Add</button></form>
+</aside>
+
+<main>
+  <p id="empty" class="card">Select a board on the left. Boards also appear here when they send their first reading.</p>
+  <p id="err" class="err" hidden></p>
+
+  <div id="view" hidden style="display:none;gap:16px">
+    <div class="head"><h2 id="bName"></h2><span id="bStatus" class="pill"></span><span id="bMeta" class="meta"></span><span id="bUpdated" class="meta"></span></div>
+
+    <section class="card hero">
+      <div class="big"><span id="power">-</span><small>W now</small></div>
+      <div class="bar" title="Power compared with the rated power"><i id="powerBar"></i></div>
+      <div id="diag" class="diag"></div>
+    </section>
+
+    <section class="grid">
+      <div class="card m"><span>Current</span><b id="cur">-</b></div>
+      <div class="card m"><span>Voltage</span><b id="vol">-</b></div>
+      <div class="card m"><span>Efficiency</span><b id="eff">-</b></div>
+      <div class="card m"><span>Temperature</span><b id="tmp">-</b></div>
+      <div class="card m"><span>Energy today</span><b id="energy">-</b></div>
+      <div class="card m"><span>Peak power today</span><b id="peak">-</b></div>
+    </section>
+
+    <section class="card">
+      <div class="tools">
+        <h3>History</h3>
+        <select id="range" aria-label="Time range"><option value="1">Last hour</option><option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option></select>
+        <a id="csv" class="btn ghost" style="text-decoration:none">Download CSV</a>
+      </div>
+      <div class="chart"><canvas id="chart"></canvas></div>
+    </section>
+
+    <div class="two">
+      <section class="card">
+        <h3>Camera health</h3>
+        <img id="cam" class="cam" alt="Latest camera image of the panel" hidden>
+        <div><span id="camLabel" class="chip">No image yet</span> <span id="camConf" class="meta"></span></div>
+        <div id="thumbs" class="thumbs"></div>
+        <form id="upForm" class="up">
+          <input type="file" id="file" accept="image/*" aria-label="Panel image" required>
+          <select id="label" aria-label="Label"><option value="">Auto-detect</option><option>clean</option><option>dusty</option><option>bird_droppings</option><option>shaded</option><option>damaged</option></select>
+          <button class="btn">Upload image</button>
+        </form>
+      </section>
+      <section class="card">
+        <h3>Open alerts</h3>
+        <div id="alerts"></div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (v, d = 1, u = '') => v == null ? '-' : Number(v).toFixed(d) + u;
+let selected = null, chart = null;
+
+async function api(path, opts) {
+  const r = await fetch('/api' + path, opts);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m } catch {} throw new Error(m); }
+  return r.json();
+}
+function ago(ts) {
+  if (!ts) return 'No data yet';
+  const s = Math.max(0, (Date.now() - new Date(ts)) / 1000);
+  if (s < 90) return `Updated ${Math.round(s)} s ago`;
+  if (s < 5400) return `Updated ${Math.round(s / 60)} min ago`;
+  if (s < 172800) return `Updated ${Math.round(s / 3600)} h ago`;
+  return `Updated ${Math.round(s / 86400)} days ago`;
+}
+function showErr(m) { const e = $('#err'); e.textContent = m || ''; e.hidden = !m; }
+
+async function loadBoards() {
+  const boards = await api('/boards');
+  $('#boards').innerHTML = boards.length ? boards.map(b =>
+    `<button class="board ${b.name === selected ? 'on' : ''}" data-name="${esc(b.name)}">
+       <span class="dot ${b.status.replace(' ', '-')}"></span><span class="nm">${esc(b.name)}</span>
+       <span class="pw">${b.latest ? fmt(b.latest.power, 0, ' W') : '-'}</span></button>`).join('')
+    : '<p class="note">No boards yet. Add one below or start the simulator.</p>';
+  if (!selected && boards.length) select(boards[0].name);
+}
+
+function select(name) {
+  selected = name;
+  if (chart) { chart.destroy(); chart = null; }
+  refresh();
+}
+
+function render(latest, rows, sum, imgs, alerts) {
+  $('#empty').hidden = true;
+  $('#view').style.display = 'grid';
+  const b = latest.board, r = latest.reading, n = encodeURIComponent(b.name), hrs = $('#range').value;
+  $('#bName').textContent = b.name;
+  $('#bStatus').textContent = latest.status; $('#bStatus').className = 'pill ' + latest.status.replace(' ', '-');
+  $('#bMeta').textContent = `${b.panel_type}, ${b.rated_power} W rated${b.location ? ', ' + b.location : ''}`;
+  $('#bUpdated').textContent = ago(r && r.ts);
+  $('#power').textContent = r ? fmt(r.power, 1) : '-';
+  $('#powerBar').style.width = r ? Math.min(100, r.power / b.rated_power * 100) + '%' : '0';
+  $('#diag').className = 'diag ' + latest.diagnosis.status;
+  $('#diag').textContent = latest.diagnosis.message;
+  $('#cur').textContent = r ? fmt(r.current, 2, ' A') : '-';
+  $('#vol').textContent = r ? fmt(r.voltage, 1, ' V') : '-';
+  $('#eff').textContent = r ? fmt(r.efficiency, 0, '%') : '-';
+  $('#tmp').textContent = r ? fmt(r.temperature, 1, ' C') : '-';
+  $('#energy').textContent = fmt(sum.energy_wh_today, 1, ' Wh');
+  $('#peak').textContent = fmt(sum.peak_power_today, 1, ' W');
+  $('#csv').href = `/api/boards/${n}/export.csv?hours=${hrs}`;
+
+  // chart
+  const labels = rows.map(x => { const d = new Date(x.ts); return hrs > 24 ? d.toLocaleString([], {day: 'numeric', month: 'short', hour: '2-digit'}) : d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); });
+  const power = rows.map(x => x.power), current = rows.map(x => x.current);
+  if (!chart) {
+    chart = new Chart($('#chart'), {
+      type: 'line',
+      data: { labels, datasets: [
+        { label: 'Power (W)', data: power, yAxisID: 'y', borderColor: '#E8A200', backgroundColor: 'rgba(232,162,0,.18)', fill: true, pointRadius: 0, tension: .3 },
+        { label: 'Current (A)', data: current, yAxisID: 'y1', borderColor: '#1F4E79', pointRadius: 0, tension: .3 }] },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+        scales: { x: { ticks: { maxTicksLimit: 8 } }, y: { beginAtZero: true, title: { display: true, text: 'Power (W)' } },
+                  y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Current (A)' } } } }
+    });
+  } else {
+    chart.data.labels = labels; chart.data.datasets[0].data = power; chart.data.datasets[1].data = current; chart.update();
+  }
+
+  // camera
+  const last = imgs[0];
+  $('#cam').hidden = !last; if (last) $('#cam').src = last.url;
+  $('#camLabel').textContent = last ? last.label.replace('_', ' ') : 'No image yet';
+  $('#camConf').textContent = last ? `confidence ${Math.round(last.confidence * 100)}%, ${ago(last.ts).replace('Updated ', '')}` : '';
+  $('#thumbs').innerHTML = imgs.slice(1, 7).map(i => `<img src="${esc(i.url)}" alt="${esc(i.label)} on ${esc(i.ts)}">`).join('');
+
+  // alerts
+  $('#alerts').innerHTML = alerts.length ? alerts.map(a =>
+    `<div class="alert"><div>${esc(a.message)}<small>${esc(a.ts.replace('T', ' '))}</small></div><button class="btn ghost" data-id="${a.id}">Resolve</button></div>`).join('')
+    : '<p class="note">No open alerts for this board.</p>';
+}
+
+async function refresh() {
+  try {
+    await loadBoards();
+    if (!selected) { $('#empty').hidden = false; return; }
+    const n = encodeURIComponent(selected), hrs = $('#range').value;
+    const [latest, rows, sum, imgs, alerts] = await Promise.all([
+      api(`/boards/${n}/latest`), api(`/boards/${n}/readings?hours=${hrs}`), api(`/boards/${n}/summary`),
+      api(`/boards/${n}/images?limit=7`), api(`/alerts?board=${n}&resolved=false`)]);
+    render(latest, rows, sum, imgs, alerts); showErr('');
+  } catch (e) { showErr('Could not load data: ' + e.message + '. Is the backend running?'); }
+}
+
+$('#boards').addEventListener('click', e => { const b = e.target.closest('.board'); if (b) select(b.dataset.name); });
+$('#range').addEventListener('change', () => { if (chart) { chart.destroy(); chart = null; } refresh(); });
+$('#alerts').addEventListener('click', async e => {
+  const id = e.target.dataset.id; if (!id) return;
+  await api(`/alerts/${id}/resolve`, { method: 'POST' }); refresh();
+});
+$('#addForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  try { const name = $('#newName').value.trim(); await api('/boards', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ name }) }); $('#newName').value = ''; select(name); }
+  catch (err) { showErr(err.message); }
+});
+$('#upForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const fd = new FormData(); fd.append('file', $('#file').files[0]); fd.append('label', $('#label').value);
+  try { await api(`/boards/${encodeURIComponent(selected)}/images`, { method: 'POST', body: fd }); $('#upForm').reset(); refresh(); }
+  catch (err) { showErr(err.message); }
+});
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
