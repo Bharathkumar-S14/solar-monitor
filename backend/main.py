@@ -27,33 +27,60 @@ UPLOADS.mkdir(exist_ok=True)
 app = FastAPI(title="Solar Board Monitor")
 
 
+# ---------- database ----------
+# On Render, set DATABASE_URL to the PostgreSQL address. On your Mac (no DATABASE_URL) it uses a SQLite file.
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+USE_PG = DATABASE_URL.startswith("postgres")
+if USE_PG:
+    import psycopg
+    from psycopg.rows import dict_row
+
+
+class PgConn:
+    """Lets the same code run on PostgreSQL: converts ? placeholders to %s."""
+
+    def __init__(self, con):
+        self.con = con
+
+    def execute(self, sql, params=()):
+        return self.con.execute(sql.replace("?", "%s"), params)
+
+
 @contextmanager
 def db():
-    con = sqlite3.connect(DB_PATH)
-    con.row_factory = sqlite3.Row
-    try:
-        yield con
-        con.commit()
-    finally:
-        con.close()
+    if USE_PG:
+        with psycopg.connect(DATABASE_URL, row_factory=dict_row) as con:  # commits and closes at the end
+            yield PgConn(con)
+    else:
+        con = sqlite3.connect(DB_PATH)
+        con.row_factory = sqlite3.Row
+        try:
+            yield con
+            con.commit()
+        finally:
+            con.close()
 
 
+ID = "SERIAL PRIMARY KEY" if USE_PG else "INTEGER PRIMARY KEY"
+SCHEMA = [
+    f"""CREATE TABLE IF NOT EXISTS boards(
+        id {ID}, name TEXT UNIQUE NOT NULL,
+        panel_type TEXT DEFAULT 'mono', rated_power DOUBLE PRECISION DEFAULT 100, location TEXT DEFAULT '')""",
+    f"""CREATE TABLE IF NOT EXISTS readings(
+        id {ID}, board_id INTEGER NOT NULL, ts TEXT NOT NULL,
+        voltage DOUBLE PRECISION, current DOUBLE PRECISION, power DOUBLE PRECISION,
+        temperature DOUBLE PRECISION, irradiance DOUBLE PRECISION, efficiency DOUBLE PRECISION)""",
+    "CREATE INDEX IF NOT EXISTS idx_readings ON readings(board_id, ts)",
+    f"""CREATE TABLE IF NOT EXISTS images(
+        id {ID}, board_id INTEGER NOT NULL, ts TEXT NOT NULL,
+        file TEXT NOT NULL, label TEXT, confidence DOUBLE PRECISION)""",
+    f"""CREATE TABLE IF NOT EXISTS alerts(
+        id {ID}, board_id INTEGER NOT NULL, ts TEXT NOT NULL,
+        type TEXT NOT NULL, message TEXT NOT NULL, resolved INTEGER DEFAULT 0)""",
+]
 with db() as con:
-    con.executescript("""
-    CREATE TABLE IF NOT EXISTS boards(
-        id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL,
-        panel_type TEXT DEFAULT 'mono', rated_power REAL DEFAULT 100, location TEXT DEFAULT '');
-    CREATE TABLE IF NOT EXISTS readings(
-        id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL, ts TEXT NOT NULL,
-        voltage REAL, current REAL, power REAL, temperature REAL, irradiance REAL, efficiency REAL);
-    CREATE INDEX IF NOT EXISTS idx_readings ON readings(board_id, ts);
-    CREATE TABLE IF NOT EXISTS images(
-        id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL, ts TEXT NOT NULL,
-        file TEXT NOT NULL, label TEXT, confidence REAL);
-    CREATE TABLE IF NOT EXISTS alerts(
-        id INTEGER PRIMARY KEY, board_id INTEGER NOT NULL, ts TEXT NOT NULL,
-        type TEXT NOT NULL, message TEXT NOT NULL, resolved INTEGER DEFAULT 0);
-    """)
+    for statement in SCHEMA:
+        con.execute(statement)
 
 
 # ---------- helpers ----------

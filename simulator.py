@@ -11,7 +11,7 @@ import time
 import urllib.request
 from datetime import datetime, timedelta
 
-API = "http://127.0.0.1:8000/api"
+API = "https://solar-monitor-ee6t.onrender.com/api"
 
 # name -> (rated watts, output factor). Lower factor = dirtier or shaded panel.
 BOARDS = {"Panel-A1": (100, 0.97), "Panel-A2": (100, 0.70), "Roof-East-02": (150, 0.88)}
